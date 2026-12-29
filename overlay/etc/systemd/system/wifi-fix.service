@@ -1,0 +1,12 @@
+[Unit]
+Description=Ensure qcacld wlan interface stays initialized (OnePlus 3/3T)
+After=dbus.service android.mount graphical.target
+
+[Service]
+Type=simple
+ExecStart=/bin/sh -c 'while true; do if ! ip link show | grep -qE "(wlp[0-9]+s[0-9]+|wlan[0-9]+)"; then if [ -w /sys/module/wlan/parameters/fwpath ]; then echo "[wifi-fix] wlan interface missing, reloading fwpath..."; echo "" > /sys/module/wlan/parameters/fwpath; sleep 0.2; echo sta > /sys/module/wlan/parameters/fwpath; fi; fi; sleep 2; done'
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=graphical.target

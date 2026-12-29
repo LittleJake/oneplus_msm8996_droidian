@@ -1,0 +1,2 @@
+load-module module-device-restore
+load-module module-droid-card rate=48000 voice_virtual_stream=true

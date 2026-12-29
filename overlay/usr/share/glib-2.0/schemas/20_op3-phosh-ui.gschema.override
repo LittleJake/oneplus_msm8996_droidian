@@ -1,0 +1,5 @@
+[sm.puri.phoc]
+scale-to-fit=true
+
+[org.gnome.desktop.wm.preferences]
+button-layout='appmenu:close'

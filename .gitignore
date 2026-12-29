@@ -1,0 +1,14 @@
+*.img
+*.img.gz
+*.zip
+*.sparse.img
+*.tar
+*.tar.gz
+*.bundle
+*.bak
+*.orig
+*.rej
+__pycache__/
+*.pyc
+release/
+_staging*/

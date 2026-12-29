@@ -1,0 +1,11 @@
+[Unit]
+Description=OnePlus 3 GPU/CPU performance tuning
+After=lxc@android.service android-service@hwcomposer.service
+Before=phosh.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/op3-perf-tune.sh
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,1 @@
+droidian ALL=(root) NOPASSWD: /usr/local/sbin/op3-power-profile-apply

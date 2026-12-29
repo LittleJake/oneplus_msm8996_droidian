@@ -1,0 +1,222 @@
+#!/usr/bin/env python3
+import os
+import subprocess
+import sys
+import threading
+
+CONF = "/etc/op3-power-profile.conf"
+APPLY_BIN = "/usr/local/sbin/op3-power-profile-apply"
+
+PROFILES = [
+    ("ultra-saver", "极致省电", "小核 ≤1.19G / 大核 ≤1.32G，息屏降频冻结并开启射频省电"),
+    ("power-saver", "省电", "小核 ≤1.32G / 大核 ≤1.71G，息屏降频冻结服务"),
+    ("balanced", "均衡", "默认全频段按需调频（interactive），息屏降频冻结省电"),
+    ("server", "服务器（常驻服务）", "全频段动态调频（不锁满频），关闭息屏降频与服务冻结"),
+    ("performance", "高性能", "CPU/GPU 锁定最高性能（performance），关闭息屏降频冻结"),
+]
+VALID = {p[0] for p in PROFILES}
+
+
+def read_file(path, default="-"):
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return default
+
+
+def current_profile():
+    val = read_file(CONF, "balanced")
+    return val if val in VALID else "balanced"
+
+
+def read_mps_bool(key):
+    try:
+        out = subprocess.check_output(
+            ["gsettings", "get", "org.adishatz.Mps", key],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+        return out
+    except Exception:
+        return "-"
+
+
+def read_upower_profile():
+    try:
+        out = subprocess.check_output(
+            [
+                "gdbus", "call", "--system",
+                "--dest", "org.freedesktop.UPower.PowerProfiles",
+                "--object-path", "/org/freedesktop/UPower/PowerProfiles",
+                "--method", "org.freedesktop.DBus.Properties.Get",
+                "org.freedesktop.UPower.PowerProfiles", "ActiveProfile",
+            ],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+        return out
+    except Exception:
+        return "-"
+
+
+def format_status():
+    prof = current_profile()
+    p0_gov = read_file("/sys/devices/system/cpu/cpufreq/policy0/scaling_governor")
+    p0_min = read_file("/sys/devices/system/cpu/cpufreq/policy0/scaling_min_freq")
+    p0_max = read_file("/sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq")
+    p2_gov = read_file("/sys/devices/system/cpu/cpufreq/policy2/scaling_governor")
+    p2_min = read_file("/sys/devices/system/cpu/cpufreq/policy2/scaling_min_freq")
+    p2_max = read_file("/sys/devices/system/cpu/cpufreq/policy2/scaling_max_freq")
+    gpu_gov = read_file("/sys/class/kgsl/kgsl-3d0/devfreq/governor")
+    gpu_cur = read_file("/sys/class/kgsl/kgsl-3d0/devfreq/cur_freq")
+    scr_off = read_mps_bool("screen-off-power-saving")
+    susp_svc = read_mps_bool("suspend-services")
+    up_prof = read_upower_profile()
+    return (
+        f"profile={prof}\n"
+        f"policy0={p0_gov} ({p0_min}-{p0_max})\n"
+        f"policy2={p2_gov} ({p2_min}-{p2_max})\n"
+        f"gpu={gpu_gov} (cur={gpu_cur})\n"
+        f"mps.screen-off-power-saving={scr_off}\n"
+        f"mps.suspend-services={susp_svc}\n"
+        f"upower.ActiveProfile={up_prof}"
+    )
+
+
+def apply_profile_cli(prof):
+    if prof not in VALID:
+        print(f"Invalid profile: {prof}", file=sys.stderr)
+        sys.exit(2)
+    cmd = [APPLY_BIN, prof] if os.geteuid() == 0 else ["sudo", "-n", APPLY_BIN, prof]
+    subprocess.run(cmd, check=True)
+
+
+def run_gui():
+    import gi
+    gi.require_version("Gtk", "4.0")
+    gi.require_version("Adw", "1")
+    from gi.repository import Adw, GLib, Gtk
+
+    class PowerProfileApp(Adw.Application):
+        def __init__(self):
+            super().__init__(application_id="org.op3.PowerProfile")
+            self.checks = {}
+            self.updating = False
+            self.status_rows = {}
+
+        def do_activate(self):
+            win = Adw.ApplicationWindow(application=self, title="电源模式")
+            win.set_default_size(360, 640)
+
+            toolbar = Adw.ToolbarView()
+            header = Adw.HeaderBar()
+            refresh_btn = Gtk.Button.new_from_icon_name("view-refresh-symbolic")
+            refresh_btn.set_tooltip_text("刷新状态")
+            refresh_btn.connect("clicked", lambda *_: self.refresh_status())
+            header.pack_start(refresh_btn)
+            toolbar.add_top_bar(header)
+
+            page = Adw.PreferencesPage()
+
+            # Modes group
+            mode_group = Adw.PreferencesGroup(
+                title="电源模式挡位",
+                description="切换后立即生效并自动持久化保存，重启后继续保持",
+            )
+            first_btn = None
+            for pid, title, subtitle in PROFILES:
+                row = Adw.ActionRow(title=title, subtitle=subtitle)
+                chk = Gtk.CheckButton()
+                chk.set_valign(Gtk.Align.CENTER)
+                if first_btn is not None:
+                    chk.set_group(first_btn)
+                else:
+                    first_btn = chk
+                row.add_prefix(chk)
+                row.set_activatable_widget(chk)
+                chk.connect("toggled", self.on_toggled, pid)
+                self.checks[pid] = chk
+                mode_group.add(row)
+            page.add(mode_group)
+
+            # Live status group
+            status_group = Adw.PreferencesGroup(title="实时状态")
+            for key, label in [
+                ("profile", "当前挡位"),
+                ("p0", "CPU 小核 (cpu0/1)"),
+                ("p2", "CPU 大核 (cpu2/3)"),
+                ("gpu", "GPU (Adreno 530)"),
+                ("mps", "息屏降频 / 服务冻结"),
+            ]:
+                r = Adw.ActionRow(title=label, subtitle="-")
+                self.status_rows[key] = r
+                status_group.add(r)
+            page.add(status_group)
+
+            toolbar.set_content(page)
+            win.set_content(toolbar)
+            self.refresh_status()
+            win.present()
+
+        def refresh_status(self):
+            cur = current_profile()
+            self.updating = True
+            if cur in self.checks:
+                self.checks[cur].set_active(True)
+            self.updating = False
+
+            names = {p[0]: p[1] for p in PROFILES}
+            self.status_rows["profile"].set_subtitle(f"{names.get(cur, cur)} ({cur})")
+
+            p0_g = read_file("/sys/devices/system/cpu/cpufreq/policy0/scaling_governor")
+            p0_c = read_file("/sys/devices/system/cpu/cpufreq/policy0/scaling_cur_freq")
+            p0_m = read_file("/sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq")
+            self.status_rows["p0"].set_subtitle(f"{p0_g} | 当前 {p0_c} / 上限 {p0_m} kHz")
+
+            p2_g = read_file("/sys/devices/system/cpu/cpufreq/policy2/scaling_governor")
+            p2_c = read_file("/sys/devices/system/cpu/cpufreq/policy2/scaling_cur_freq")
+            p2_m = read_file("/sys/devices/system/cpu/cpufreq/policy2/scaling_max_freq")
+            self.status_rows["p2"].set_subtitle(f"{p2_g} | 当前 {p2_c} / 上限 {p2_m} kHz")
+
+            gpu_g = read_file("/sys/class/kgsl/kgsl-3d0/devfreq/governor")
+            gpu_c = read_file("/sys/class/kgsl/kgsl-3d0/devfreq/cur_freq")
+            self.status_rows["gpu"].set_subtitle(f"{gpu_g} | {gpu_c} Hz")
+
+            scr = read_mps_bool("screen-off-power-saving")
+            susp = read_mps_bool("suspend-services")
+            self.status_rows["mps"].set_subtitle(f"息屏降频: {scr} | 服务冻结: {susp}")
+
+        def on_toggled(self, btn, pid):
+            if self.updating or not btn.get_active():
+                return
+
+            def worker():
+                try:
+                    apply_profile_cli(pid)
+                except Exception as e:
+                    print(f"Failed to apply {pid}: {e}", file=sys.stderr)
+                GLib.idle_add(self.refresh_status)
+
+            threading.Thread(target=worker, daemon=True).start()
+
+    app = PowerProfileApp()
+    app.run(None)
+
+
+def main():
+    if len(sys.argv) >= 2:
+        if sys.argv[1] == "status":
+            print(format_status())
+            return
+        if sys.argv[1] == "set" and len(sys.argv) == 3:
+            apply_profile_cli(sys.argv[2])
+            print(format_status())
+            return
+        print("Usage: op3-power-profile [status | set <ultra-saver|power-saver|balanced|server|performance>]", file=sys.stderr)
+        sys.exit(2)
+    run_gui()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,11 @@
+[Unit]
+Description=Restore OnePlus 3 power profile
+After=op3-perf-tune.service multi-user.target
+Wants=op3-perf-tune.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/op3-power-profile-apply --restore
+
+[Install]
+WantedBy=multi-user.target

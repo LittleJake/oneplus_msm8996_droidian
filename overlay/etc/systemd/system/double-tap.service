@@ -1,0 +1,10 @@
+[Unit]
+Description=Enable double tap to wake (OnePlus 3/3T)
+After=graphical.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'if [ -w /proc/touchpanel/double_tap_enable ]; then echo 1 > /proc/touchpanel/double_tap_enable; fi'
+
+[Install]
+WantedBy=graphical.target

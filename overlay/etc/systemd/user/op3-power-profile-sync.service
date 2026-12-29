@@ -1,0 +1,12 @@
+[Unit]
+Description=Sync OnePlus 3 power profile with mobile-power-saver
+After=mobile-power-saver.service
+PartOf=graphical-session.target
+
+[Service]
+Type=oneshot
+ExecStartPre=/bin/sleep 2
+ExecStart=/usr/bin/sudo -n /usr/local/sbin/op3-power-profile-apply --restore
+
+[Install]
+WantedBy=graphical-session.target

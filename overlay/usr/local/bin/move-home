@@ -1,0 +1,31 @@
+#!/bin/sh
+
+# This script moves contents of /home/$USER to /userdata/media/0 and then links that back to /home/$USER
+
+echo "Your device will reboot after this is completed. Press enter when ready."
+read
+
+sudo chown -R "$USER:$USER" "/home/$USER/.bashrc"
+sudo chown -R "$USER:$USER" "/home/$USER/.local"
+echo "Moving home directory to /userdata/media/0/"
+sudo chown -R "$USER:$USER" /userdata/media
+sudo cp -arvp "/home/$USER"/.* /userdata/media/0
+sudo cp -arvp "/home/$USER"/* /userdata/media/0
+sudo chown -R "$USER:$USER" /userdata/media/0
+echo "Removing original directory"
+sudo rm -rf "/home/$USER"
+echo "Linking /userdata/media/0 to /home/$USER"
+sudo ln -s /userdata/media/0 "/home/$USER"
+sudo chown -R "$USER:$USER" "/home/$USER"
+echo "Done."
+sleep 2
+printf "Rebooting in 3..."; sleep 1; printf "2..."; sleep 1; printf "1..."; sleep 1;
+echo "Rebooting now."
+
+# if using manjaro, force reboot, or it will get stuck at a black screen
+if [ "$USER" = "manjaro" ]; then
+    sudo reboot -f
+else
+    sudo reboot
+fi
+

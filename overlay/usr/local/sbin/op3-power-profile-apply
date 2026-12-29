@@ -1,0 +1,227 @@
+#!/bin/sh
+set -e
+
+CONF="/etc/op3-power-profile.conf"
+ARG="${1:-}"
+RESTORE=0
+
+if [ "$ARG" = "--restore" ]; then
+  RESTORE=1
+  if [ -f "$CONF" ]; then
+    PROFILE="$(tr -d '[:space:]' < "$CONF")"
+  else
+    PROFILE="balanced"
+  fi
+else
+  PROFILE="$ARG"
+fi
+
+case "$PROFILE" in
+  ultra-saver|power-saver|balanced|server|performance) ;;
+  *)
+    echo "Usage: $0 {ultra-saver|power-saver|balanced|server|performance|--restore}" >&2
+    exit 2
+    ;;
+esac
+
+write_if() {
+  [ -w "$1" ] && printf '%s\n' "$2" > "$1" 2>/dev/null || true
+}
+
+set_mps_gsetting() {
+  key="$1"
+  val="$2"
+  if [ -S /run/user/32011/bus ]; then
+    su -s /bin/sh droidian -c "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/32011/bus gsettings set org.adishatz.Mps '$key' '$val'" >/dev/null 2>&1 || true
+  fi
+}
+
+set_mps_sys_bool() {
+  key="$1"
+  val="$2"
+  gdbus call --system \
+    --dest org.adishatz.Mps \
+    --object-path /org/adishatz/Mps \
+    --method org.adishatz.Mps.Set \
+    "$key" "<$val>" >/dev/null 2>&1 || true
+}
+
+set_upower_profile() {
+  up_prof="$1"
+  gdbus call --system \
+    --dest org.freedesktop.UPower.PowerProfiles \
+    --object-path /org/freedesktop/UPower/PowerProfiles \
+    --method org.freedesktop.DBus.Properties.Set \
+    org.freedesktop.UPower.PowerProfiles ActiveProfile "<'$up_prof'>" >/dev/null 2>&1 || true
+}
+
+case "$PROFILE" in
+  ultra-saver)
+    UP_PROF="power-saver"
+    SCR_OFF="true"
+    SUSP_SVC="true"
+    BT_PS="true"
+    RADIO_PS="true"
+    ;;
+  power-saver)
+    UP_PROF="power-saver"
+    SCR_OFF="true"
+    SUSP_SVC="true"
+    BT_PS="true"
+    RADIO_PS="false"
+    ;;
+  balanced)
+    UP_PROF="balanced"
+    SCR_OFF="true"
+    SUSP_SVC="true"
+    BT_PS="true"
+    RADIO_PS="false"
+    ;;
+  server)
+    UP_PROF="balanced"
+    SCR_OFF="false"
+    SUSP_SVC="false"
+    BT_PS="false"
+    RADIO_PS="false"
+    ;;
+  performance)
+    UP_PROF="performance"
+    SCR_OFF="false"
+    SUSP_SVC="false"
+    BT_PS="false"
+    RADIO_PS="false"
+    ;;
+esac
+
+# 1. Sync UPower/MPS profile FIRST so our explicit sysfs tuning below wins
+set_upower_profile "$UP_PROF"
+set_mps_gsetting screen-off-power-saving "$SCR_OFF"
+set_mps_gsetting suspend-services "$SUSP_SVC"
+set_mps_gsetting bluetooth-power-saving "$BT_PS"
+set_mps_gsetting radio-power-saving "$RADIO_PS"
+set_mps_sys_bool screen-off-power-saving "$SCR_OFF"
+set_mps_sys_bool suspend-services "$SUSP_SVC"
+set_mps_sys_bool bluetooth-power-saving "$BT_PS"
+set_mps_sys_bool radio-power-saving "$RADIO_PS"
+
+# 2. Apply CPU/GPU sysfs tuning per tier
+P0="/sys/devices/system/cpu/cpufreq/policy0"
+P2="/sys/devices/system/cpu/cpufreq/policy2"
+GPU="/sys/class/kgsl/kgsl-3d0"
+
+case "$PROFILE" in
+  ultra-saver)
+    write_if "$P0/scaling_governor" interactive
+    write_if "$P0/scaling_min_freq" 307200
+    write_if "$P0/scaling_max_freq" 1190400
+    write_if "$P0/interactive/hispeed_freq" 844800
+    write_if "$P0/interactive/go_hispeed_load" 90
+    write_if "$P0/interactive/target_loads" "85 844800:95"
+    write_if "$P0/interactive/above_hispeed_delay" 39000
+
+    write_if "$P2/scaling_governor" interactive
+    write_if "$P2/scaling_min_freq" 307200
+    write_if "$P2/scaling_max_freq" 1324800
+    write_if "$P2/interactive/hispeed_freq" 940800
+    write_if "$P2/interactive/go_hispeed_load" 95
+    write_if "$P2/interactive/target_loads" "90 940800:95"
+    write_if "$P2/interactive/above_hispeed_delay" 39000
+
+    write_if /sys/module/cpu_boost/parameters/input_boost_ms 0
+    write_if "$GPU/devfreq/governor" simple_ondemand
+    write_if "$GPU/default_pwrlevel" 5
+    write_if "$GPU/devfreq/polling_interval" 20
+    ;;
+  power-saver)
+    write_if "$P0/scaling_governor" interactive
+    write_if "$P0/scaling_min_freq" 307200
+    write_if "$P0/scaling_max_freq" 1324800
+    write_if "$P0/interactive/hispeed_freq" 1036800
+    write_if "$P0/interactive/go_hispeed_load" 85
+    write_if "$P0/interactive/target_loads" "80 1036800:90"
+    write_if "$P0/interactive/above_hispeed_delay" 29000
+
+    write_if "$P2/scaling_governor" interactive
+    write_if "$P2/scaling_min_freq" 307200
+    write_if "$P2/scaling_max_freq" 1708800
+    write_if "$P2/interactive/hispeed_freq" 1190400
+    write_if "$P2/interactive/go_hispeed_load" 85
+    write_if "$P2/interactive/target_loads" "85 1190400:90"
+    write_if "$P2/interactive/above_hispeed_delay" 29000
+
+    write_if /sys/module/cpu_boost/parameters/input_boost_freq "0:1036800 1:0 2:1036800 3:0"
+    write_if /sys/module/cpu_boost/parameters/input_boost_ms 60
+    write_if "$GPU/devfreq/governor" simple_ondemand
+    write_if "$GPU/default_pwrlevel" 5
+    write_if "$GPU/devfreq/polling_interval" 15
+    ;;
+  balanced)
+    write_if "$P0/scaling_governor" interactive
+    write_if "$P0/scaling_min_freq" 307200
+    write_if "$P0/scaling_max_freq" 1593600
+    write_if "$P0/interactive/hispeed_freq" 1190400
+    write_if "$P0/interactive/go_hispeed_load" 75
+    write_if "$P0/interactive/target_loads" "75 1190400:80 1478400:85"
+    write_if "$P0/interactive/above_hispeed_delay" 19000
+
+    write_if "$P2/scaling_governor" interactive
+    write_if "$P2/scaling_min_freq" 307200
+    write_if "$P2/scaling_max_freq" 2150400
+    write_if "$P2/interactive/hispeed_freq" 1478400
+    write_if "$P2/interactive/go_hispeed_load" 75
+    write_if "$P2/interactive/target_loads" "75 1478400:80 1824000:85 2150400:95"
+    write_if "$P2/interactive/above_hispeed_delay" "19000 1708800:39000"
+
+    write_if /sys/module/cpu_boost/parameters/input_boost_freq "0:1324800 1:0 2:1478400 3:0"
+    write_if /sys/module/cpu_boost/parameters/input_boost_ms 120
+    write_if "$GPU/devfreq/governor" simple_ondemand
+    write_if "$GPU/default_pwrlevel" 4
+    write_if "$GPU/devfreq/polling_interval" 10
+    ;;
+  server)
+    write_if "$P0/scaling_governor" interactive
+    write_if "$P0/scaling_min_freq" 307200
+    write_if "$P0/scaling_max_freq" 1593600
+    write_if "$P0/interactive/hispeed_freq" 1190400
+    write_if "$P0/interactive/go_hispeed_load" 75
+    write_if "$P0/interactive/target_loads" "75 1190400:80 1478400:85"
+    write_if "$P0/interactive/above_hispeed_delay" 19000
+
+    write_if "$P2/scaling_governor" interactive
+    write_if "$P2/scaling_min_freq" 307200
+    write_if "$P2/scaling_max_freq" 2150400
+    write_if "$P2/interactive/hispeed_freq" 1478400
+    write_if "$P2/interactive/go_hispeed_load" 75
+    write_if "$P2/interactive/target_loads" "75 1478400:80 1824000:85 2150400:95"
+    write_if "$P2/interactive/above_hispeed_delay" "19000 1708800:39000"
+
+    write_if /sys/module/cpu_boost/parameters/input_boost_freq "0:1324800 1:0 2:1478400 3:0"
+    write_if /sys/module/cpu_boost/parameters/input_boost_ms 100
+    write_if "$GPU/devfreq/governor" simple_ondemand
+    write_if "$GPU/default_pwrlevel" 4
+    write_if "$GPU/devfreq/polling_interval" 10
+    ;;
+  performance)
+    write_if "$P0/scaling_min_freq" 307200
+    write_if "$P0/scaling_max_freq" 1593600
+    write_if "$P0/scaling_governor" performance
+
+    write_if "$P2/scaling_min_freq" 307200
+    write_if "$P2/scaling_max_freq" 2150400
+    write_if "$P2/scaling_governor" performance
+
+    write_if /sys/module/cpu_boost/parameters/input_boost_ms 0
+    write_if "$GPU/devfreq/governor" performance
+    write_if "$GPU/default_pwrlevel" 0
+    ;;
+esac
+
+# 3. Persist selection atomically (unless --restore)
+if [ "$RESTORE" -eq 0 ]; then
+  TMP_CONF="${CONF}.tmp"
+  printf '%s\n' "$PROFILE" > "$TMP_CONF"
+  chmod 0644 "$TMP_CONF"
+  mv -f "$TMP_CONF" "$CONF"
+fi
+
+echo "PROFILE_APPLIED=$PROFILE"

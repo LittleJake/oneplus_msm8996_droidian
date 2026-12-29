@@ -1,0 +1,2 @@
+[org.gnome.shell.keybindings]
+toggle-overview=['Super_L', 'Super_R']

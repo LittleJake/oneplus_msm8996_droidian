@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=电源模式
+Name[en]=Power Profile
+Comment=OnePlus 3 多挡位电源模式（含服务器模式）
+Exec=/usr/local/bin/op3-power-profile
+Icon=power-profile-balanced-symbolic
+Terminal=false
+Type=Application
+Categories=Settings;System;
+Keywords=power;profile;server;cpu;battery;

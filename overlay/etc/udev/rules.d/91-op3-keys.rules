@@ -1,0 +1,8 @@
+# OnePlus 3 Synaptics s1302 capacitive touchkeys (i2c-8/8-0020) - NOT a touchscreen or full keyboard
+ACTION=="add|change", SUBSYSTEM=="input", DEVPATH=="*/8-0020/*", ATTRS{name}=="synaptics", ENV{ID_INPUT}="1", ENV{ID_INPUT_TOUCHSCREEN}="", ENV{ID_INPUT_KEYBOARD}="", ENV{ID_INPUT_KEY}="1"
+
+# OnePlus 3 FPC1020 capacitive home button - NOT a full keyboard (avoid hiding Phosh OSK)
+ACTION=="add|change", SUBSYSTEM=="input", ATTRS{name}=="fpc1020", ENV{ID_INPUT}="1", ENV{ID_INPUT_KEYBOARD}="", ENV{ID_INPUT_KEY}="1"
+
+# OnePlus 3 3-position alert slider
+ACTION=="add|change", SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="tri-state-key", ENV{ID_INPUT}="1", ENV{ID_INPUT_KEY}="1", TAG+="uaccess", ENV{FEEDBACKD_TYPE}="alert-slider"

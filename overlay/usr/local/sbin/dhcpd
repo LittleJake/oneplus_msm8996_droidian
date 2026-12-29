@@ -1,0 +1,27 @@
+#!/bin/sh
+PIDFILE="/run/hybris-usb/dhcpd4.pid"
+IFACE=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -pf) PIDFILE="$2"; shift 2 ;;
+    -cf|-lf) shift 2 ;;
+    -*) shift ;;
+    *) IFACE="$1"; shift ;;
+  esac
+done
+[ -z "$IFACE" ] && IFACE="rndis0"
+if [ -f "$PIDFILE" ]; then
+  kill "$(cat "$PIDFILE")" 2>/dev/null || true
+  rm -f "$PIDFILE"
+fi
+mkdir -p /run/hybris-usb
+exec /usr/sbin/dnsmasq \
+  --interface="$IFACE" \
+  --bind-interfaces \
+  --except-interface=lo \
+  --port=0 \
+  --dhcp-range=10.15.19.100,10.15.19.200,255.255.255.0,12h \
+  --dhcp-option=3 \
+  --dhcp-option=6 \
+  --dhcp-leasefile=/run/hybris-usb/dnsmasq.leases \
+  --pid-file="$PIDFILE"

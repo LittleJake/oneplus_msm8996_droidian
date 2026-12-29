@@ -1,0 +1,72 @@
+--- a/main.py	2025-02-15 22:42:54.000000000 +0800
++++ b/main.py	2026-12-28 17:10:30.306531678 +0800
+@@ -63,7 +63,7 @@
+             self.bus.unexport(mm_object)
+ 
+         self.mm_modem_objects = []
+-        self.mm_modem_intefaces = []
++        self.mm_modem_interfaces = []
+ 
+         if not self.ofono_manager_interface:
+             return
+@@ -97,7 +97,7 @@
+ 
+     def ofono_modem_added(self, path, mprops):
+         try:
+-            self.loop.create_task(self.export_new_modem(path, props))
++            self.loop.create_task(self.export_new_modem(path, mprops))
+         except Exception as e:
+             pass
+ 
+--- a/ofono2mm/mm_modem.py	2025-02-15 22:42:54.000000000 +0800
++++ b/ofono2mm/mm_modem.py	2026-12-28 17:10:30.306531678 +0800
+@@ -132,6 +132,8 @@
+         except AttributeError:
+             pass
+ 
++        self.set_props()
++
+         if self.mm_modem3gpp_interface:
+             self.mm_modem3gpp_interface.set_props()
+         if self.mm_sim_interface:
+@@ -360,6 +362,7 @@
+         if 'Present' not in self.ofono_interface_props['org.ofono.SimManager'] or \
+                 not self.ofono_interface_props['org.ofono.SimManager']['Present'].value:
+             self.props['Sim'] = Variant('o', '/')
++            self.props['PrimarySimSlot'] = Variant('u', 0)
+             self.props['State'] = Variant('i', ModemManagerState.FAILED)
+             self.props['StateFailedReason'] = Variant('i', ModemManagerStateFailedReason.SIM_MISSING)
+             return
+@@ -368,6 +371,7 @@
+         # SIM AVAILABLE #
+         #################
+         self.props['Sim'] = self.sim
++        self.props['PrimarySimSlot'] = Variant('u', 1)
+         self.props['StateFailedReason'] = Variant('i', ModemManagerStateFailedReason.NONE)
+ 
+         if self.ofono_interface_props['org.ofono.SimManager']['PinRequired'].value == 'none':
+@@ -867,7 +871,7 @@
+             for iface in varval.value:
+                 if not (iface in self.ofono_interfaces):
+                     self.loop.create_task(self.add_ofono_interface(iface))
+-            for iface in self.ofono_interfaces:
++            for iface in list(self.ofono_interfaces.keys()):
+                 if not (iface in varval.value):
+                     self.loop.create_task(self.remove_ofono_interface(iface))
+ 
+--- a/ofono2mm/mm_sim.py	2025-02-15 22:42:54.000000000 +0800
++++ b/ofono2mm/mm_sim.py	2026-12-28 17:10:30.306531678 +0800
+@@ -32,11 +32,11 @@
+         }
+ 
+     def set_props(self):
+-        old_props = self.props
++        old_props = self.props.copy()
+ 
+         if 'org.ofono.SimManager' in self.ofono_interface_props:
+             if 'Present' in self.ofono_interface_props['org.ofono.SimManager']:
+-                if self.ofono_interface_props['org.ofono.SimManager']['Present']:
++                if self.ofono_interface_props['org.ofono.SimManager']['Present'].value:
+                     self.props['Active'] = Variant('b', True)
+                 else:
+                     self.props['Active'] = Variant('b', False)

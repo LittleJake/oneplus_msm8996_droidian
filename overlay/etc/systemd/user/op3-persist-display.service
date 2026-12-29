@@ -1,0 +1,13 @@
+[Unit]
+Description=Persist Phosh/phoc display scale to /etc/phosh/phoc.ini
+After=mobi.phosh.Shell.service
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/op3-persist-display
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=graphical-session.target
