@@ -20,7 +20,7 @@
 - **Scheme A `/vendor` documentation**: Added `vendor/README.md` and `vendor/vendor-build-prop-additions.prop` documenting all 42 added properties, 124 migrated libs, 30 firmwares, 4 fingerprint libs, 4 camera shims, 7 camera XMLs, and 3 ELF binary patches.
 
 ### Disabled / Masked
-- **Android LXC (`init.disabled.rc`)**: Disabled legacy Halium defaults (`lmkd`, `vendor.imsdatadaemon`, `vendor.ims_rtp_daemon`, `vendor.audio-hal-2-0`, `vendor.audio-hal`, `vendor.usb-hal-1-1`, `console`) plus 6 OnePlus 3 additions (`keystore`, `statsd`, `loc_launcher`, `vendor.dataqti`, `healthd`, `health-hal-2-1` — eliminating ~20/min battery log spam while native `upowerd` reads `/sys/class/power_supply/battery`).
+- **Android LXC (`init.disabled.rc`)**: Disabled legacy Halium defaults (`lmkd`, `vendor.imsdatadaemon`, `vendor.ims_rtp_daemon`, `vendor.audio-hal-2-0`, `vendor.audio-hal`, `vendor.usb-hal-1-1`, `console`) plus 7 OnePlus 3 additions (`keystore`, `statsd`, `loc_launcher`, `vendor.dataqti`, `healthd`, `health-hal-2-1`, and `storaged` — eliminating ~20/min battery log spam and 1/s `IHealth/default` `ctl.interface_start` spam while native `upowerd` reads `/sys/class/power_supply/battery`).
 - **systemd masks**: Masked `fstrim.service`, `fstrim.timer`, and `lxc-net.service`.
 
 ### Fixed
@@ -36,5 +36,5 @@
 > 全部 Droidian 适配改动与文档主要由 **Neon High (Gemini)**（Google Antigravity）编写，维护者为 **LittleJake**。
 
 - **新增**：默认启用 `openssh-server` 与 `rsyslog`；安装时自动扩容 rootfs 至 `/data` 的 **90%**；`op3-persist-display` 跨重启持久化屏幕缩放；5 挡位「电源模式」系统与 GTK4/Libadwaita 应用（含 `server` 服务器模式）；`scale-to-fit=true` 竖屏缩放与关闭按钮默认项；LXC `/acct` 4 MB tmpfs 挂载；`op3-perf-tune`（GPU `simple_ondemand`）。
-- **禁用**：Android LXC 新增禁用 `keystore`、`statsd`、`loc_launcher`、`vendor.dataqti`、`healthd`、`health-hal-2-1`（消除刷屏，原生 `upowerd` 正常读取电量）；mask `fstrim.{service,timer}` 与 `lxc-net.service`。
+- **禁用**：Android LXC 新增禁用 `keystore`、`statsd`、`loc_launcher`、`vendor.dataqti`、`healthd`、`health-hal-2-1` 与 `storaged`（消除每 6 秒电池日志与每秒一次 `IHealth/default` `ctl.interface_start` 刷屏，原生 `upowerd` 正常读取电量）；mask `fstrim.{service,timer}` 与 `lxc-net.service`。
 - **修复**：`mtp-configfs` 固定 `bcdDevice=0x0223` / `bcdUSB=0x0200`；`ofono2mm` 3 处上游 bug 修复；干净打包排除调试脚本与个人数据；VoLTE 实验补丁已干净回滚。
